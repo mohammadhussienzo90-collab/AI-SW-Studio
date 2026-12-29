@@ -1,0 +1,18 @@
+{% extends "projects/base.html" %}
+
+{% block title %}Permission Denied — AI Software Studio{% endblock %}
+{% block main_class %}container container-narrow{% endblock %}
+
+{% block content %}
+    <section class="panel" role="alert">
+        <div class="panel-header">
+            <h1 style="font-size: 1.35rem;">Permission Denied</h1>
+        </div>
+        <div class="panel-body">
+            <p>{{ exception|default:"You do not have permission to perform this action." }}</p>
+            <div class="form-actions">
+                <a class="btn btn-primary" href="{% url 'projects:home' %}">Return to dashboard</a>
+            </div>
+        </div>
+    </section>
+{% endblock %}

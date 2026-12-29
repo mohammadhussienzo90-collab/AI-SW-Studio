@@ -1,0 +1,59 @@
+{% extends "projects/base.html" %}
+
+{% block title %}Project Templates — AI Software Studio{% endblock %}
+
+{% block content %}
+    <div class="page-header">
+        <div>
+            <h1>Project Templates</h1>
+            <p class="subtitle">Reusable briefs, statuses, tags, and starter task checklists</p>
+        </div>
+        <div class="header-actions">
+            {% if can_manage_templates %}
+                <a class="btn btn-primary" href="{% url 'projects:template_create' %}">+ New Template</a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if templates %}
+        <div class="templates-grid">
+            {% for tpl in templates %}
+                <article class="panel template-card" style="background: var(--surface);">
+                    <h2 style="margin: 0; font-size: 1.05rem;">{{ tpl.name }}</h2>
+                    {% if tpl.description %}
+                        <p>{{ tpl.description }}</p>
+                    {% endif %}
+                    <div class="project-meta" style="margin-top: 0;">
+                        <span class="badge {{ tpl.default_status }}">{{ tpl.get_default_status_display }}</span>
+                        <span>{{ tpl.get_task_titles|length }} starter task(s)</span>
+                    </div>
+                    {% if tpl.tags.all %}
+                        <div class="tag-list">
+                            {% for tag in tpl.tags.all %}
+                                <span class="tag-pill">{{ tag.name }}</span>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                    <div class="template-card-actions">
+                        {% if can_create %}
+                            <a class="btn btn-primary btn-sm" href="{% url 'projects:create' %}?template={{ tpl.pk }}">Use Template</a>
+                        {% endif %}
+                        {% if can_manage_templates %}
+                            <a class="btn btn-sm" href="{% url 'projects:template_edit' tpl.pk %}">Edit</a>
+                            <a class="btn btn-sm btn-danger" href="{% url 'projects:template_delete' tpl.pk %}">Delete</a>
+                        {% endif %}
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <section class="panel">
+            <p class="empty-state">
+                No templates created yet.
+                {% if can_manage_templates %}
+                    <a href="{% url 'projects:template_create' %}">Create one now</a>.
+                {% endif %}
+            </p>
+        </section>
+    {% endif %}
+{% endblock %}

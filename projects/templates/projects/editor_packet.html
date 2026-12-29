@@ -1,0 +1,26 @@
+{% extends "projects/base.html" %}
+
+{% block title %}Editor Packet — {{ task.title }} — AI Software Studio{% endblock %}
+{% block main_class %}container container-narrow{% endblock %}
+
+{% block content %}
+    <a class="back-link" href="{% url 'projects:detail' project.pk %}">&larr; Back to {{ project.title }}</a>
+
+    <section class="panel" aria-labelledby="heading-packet">
+        <div class="panel-header">
+            <h1 id="heading-packet" style="font-size: 1.35rem;">Manual Editor Handoff Packet</h1>
+        </div>
+        <div class="panel-body">
+            <p class="message warning" role="status" style="margin-bottom: 1rem;">
+                Review this preview before copying into any external editor or AI tool. Sensitive paths and detected secrets are redacted, and no commands run automatically.
+            </p>
+            <form method="get" action="{% url 'projects:task_packet' project.pk task.pk %}" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.85rem;">
+                <label for="allowed-files-input" style="font-size: 0.85rem; margin: 0;">Allowed files (optional):</label>
+                <input id="allowed-files-input" type="text" name="files" value="{{ files_input|default:'' }}" placeholder="e.g. projects/views.py, projects/models.py" style="flex: 1; min-width: 220px;">
+                <button type="submit" class="btn btn-sm">Update Preview</button>
+            </form>
+            <label for="editor-packet-text" class="sr-only">Copyable handoff packet</label>
+            <textarea id="editor-packet-text" rows="18" readonly>{{ packet.text }}</textarea>
+        </div>
+    </section>
+{% endblock %}

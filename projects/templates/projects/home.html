@@ -1,0 +1,312 @@
+{% extends "projects/base.html" %}
+{% load static %}
+
+{% block title %}AI Software Studio — Dashboard{% endblock %}
+
+{% block content %}
+    <div class="page-header">
+        <div>
+            <h1>AI Software Studio</h1>
+            <p class="subtitle">Project overview, deadlines, templates, and recent activity</p>
+        </div>
+        <div class="header-actions">
+            <button type="button" class="btn btn-sm" id="reset-dashboard-layout">Reset layout</button>
+            {% if can_create %}
+                <a class="btn btn-primary" href="{% url 'projects:create' %}">+ New Project</a>
+            {% elif not user.is_authenticated %}
+                <a class="btn btn-primary" href="{% url 'login' %}?next={% url 'projects:create' %}">Sign in to create</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div id="dashboard-sections" class="dashboard-sections">
+        <section class="panel" data-section-id="summary" aria-labelledby="heading-summary">
+            <div class="panel-header">
+                <h2 id="heading-summary">Project Counts</h2>
+                <div class="section-controls" aria-label="Project Counts section controls">
+                    <button type="button" class="btn" data-action="move-up" aria-label="Move Project Counts up">Up</button>
+                    <button type="button" class="btn" data-action="move-down" aria-label="Move Project Counts down">Down</button>
+                    <button type="button" class="btn" data-action="toggle-collapse" aria-expanded="true" aria-controls="content-summary">Collapse</button>
+                </div>
+            </div>
+            <div id="content-summary" class="section-content panel-body">
+                <div class="stats">
+                    <div class="stat-card total">
+                        <div class="stat-label">Total</div>
+                        <div class="stat-value">{{ counts.total }}</div>
+                    </div>
+                    <div class="stat-card in_progress">
+                        <div class="stat-label">In Progress</div>
+                        <div class="stat-value">{{ counts.in_progress }}</div>
+                    </div>
+                    <div class="stat-card completed">
+                        <div class="stat-label">Completed</div>
+                        <div class="stat-value">{{ counts.completed }}</div>
+                    </div>
+                    <div class="stat-card archived">
+                        <div class="stat-label">Archived</div>
+                        <div class="stat-value">{{ counts.archived }}</div>
+                    </div>
+                    <div class="stat-card idea">
+                        <div class="stat-label">Idea</div>
+                        <div class="stat-value">{{ counts.idea }}</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" data-section-id="reminders" aria-labelledby="heading-reminders">
+            <div class="panel-header">
+                <h2 id="heading-reminders">Due &amp; Overdue Reminders</h2>
+                <div class="section-controls" aria-label="Reminders section controls">
+                    <button type="button" class="btn" data-action="move-up" aria-label="Move Reminders up">Up</button>
+                    <button type="button" class="btn" data-action="move-down" aria-label="Move Reminders down">Down</button>
+                    <button type="button" class="btn" data-action="toggle-collapse" aria-expanded="true" aria-controls="content-reminders">Collapse</button>
+                </div>
+            </div>
+            <div id="content-reminders" class="section-content panel-body">
+                {% if overdue_projects or due_soon_projects %}
+                    <div class="reminders-grid">
+                        {% if overdue_projects %}
+                            <div class="reminder-box overdue" role="alert">
+                                <h3>Overdue ({{ overdue_projects|length }})</h3>
+                                <ul>
+                                    {% for project in overdue_projects %}
+                                        <li>
+                                            <a href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a>
+                                            — due {{ project.due_date|date:"M j, Y" }}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            </div>
+                        {% endif %}
+                        {% if due_soon_projects %}
+                            <div class="reminder-box due-soon">
+                                <h3>Due Soon ({{ due_soon_projects|length }})</h3>
+                                <ul>
+                                    {% for project in due_soon_projects %}
+                                        <li>
+                                            <a href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a>
+                                            — due {{ project.due_date|date:"M j, Y" }}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p class="empty-state" style="padding: 0;">No overdue or upcoming deadlines in the next 3 days.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="panel" data-section-id="projects" aria-labelledby="heading-projects">
+            <div class="panel-header">
+                <h2 id="heading-projects">Projects ({{ project_items|length }})</h2>
+                <div class="section-controls" aria-label="Projects section controls">
+                    <button type="button" class="btn" data-action="move-up" aria-label="Move Projects up">Up</button>
+                    <button type="button" class="btn" data-action="move-down" aria-label="Move Projects down">Down</button>
+                    <button type="button" class="btn" data-action="toggle-collapse" aria-expanded="true" aria-controls="content-projects">Collapse</button>
+                </div>
+            </div>
+            <div id="content-projects" class="section-content">
+                <form class="filter-bar" method="get" action="{% url 'projects:home' %}" role="search" aria-label="Filter and sort projects">
+                    <div class="filter-field">
+                        <label for="filter-q">Search title or brief</label>
+                        <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Search projects...">
+                    </div>
+                    <div class="filter-field">
+                        <label for="filter-status">Status</label>
+                        <select id="filter-status" name="status">
+                            {% for value, label in status_filters %}
+                                <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label for="filter-tag">Tag</label>
+                        <select id="filter-tag" name="tag">
+                            <option value="">All tags</option>
+                            {% for tag in tags %}
+                                <option value="{{ tag.slug }}" {% if tag_filter == tag.slug %}selected{% endif %}>{{ tag.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label for="filter-sort">Sort by</label>
+                        <select id="filter-sort" name="sort">
+                            {% for value, label in sort_options %}
+                                <option value="{{ value }}" {% if sort_key == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="filter-actions">
+                        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                        {% if has_active_filters or sort_key != 'newest' %}
+                            <a class="btn btn-sm" href="{% url 'projects:home' %}">Clear</a>
+                        {% endif %}
+                    </div>
+                </form>
+
+                <ul class="project-list">
+                    {% for item in project_items %}
+                        {% with project=item.project %}
+                            <li class="project-item">
+                                <div class="project-info">
+                                    <a class="project-title-link" href="{% url 'projects:detail' project.pk %}">{{ project.title }}</a>
+                                    {% if project.brief %}
+                                        <p class="project-brief-preview">{{ project.brief|truncatechars:140 }}</p>
+                                    {% endif %}
+                                    <div class="project-meta">
+                                        <span>Created {{ project.created_at|date:"M j, Y" }}</span>
+                                        {% if project.due_date %}
+                                            <span>&middot; Due {{ project.due_date|date:"M j, Y" }}</span>
+                                        {% endif %}
+                                        {% if item.task_total %}
+                                            <span>&middot; Tasks {{ item.task_done }}/{{ item.task_total }}</span>
+                                        {% endif %}
+                                        {% if item.req_total %}
+                                            <span>&middot; <a href="{% url 'projects:detail' project.pk %}#heading-requirements">Requirements {{ item.req_accepted }}/{{ item.req_total }} accepted</a></span>
+                                        {% endif %}
+                                        {% if item.adr_active %}
+                                            <span>&middot; <a href="{% url 'projects:detail' project.pk %}#heading-decisions">ADRs {{ item.adr_active }} active</a></span>
+                                        {% endif %}
+                                    </div>
+                                    {% if project.tags.all %}
+                                        <div class="tag-list" aria-label="Tags">
+                                            {% for tag in project.tags.all %}
+                                                <a class="tag-pill" href="{% url 'projects:home' %}?tag={{ tag.slug|urlencode }}">{{ tag.name }}</a>
+                                            {% endfor %}
+                                        </div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="project-actions">
+                                    <span class="badge {{ project.status }}">{{ project.get_status_display }}</span>
+                                    {% if project.is_overdue %}
+                                        <span class="badge overdue">Overdue</span>
+                                    {% elif project.is_due_soon %}
+                                        <span class="badge due_soon">Due Soon</span>
+                                    {% endif %}
+                                    {% if item.can_edit %}
+                                        <a class="btn btn-sm" href="{% url 'projects:edit' project.pk %}">Edit</a>
+                                    {% endif %}
+                                    {% if item.can_archive %}
+                                        {% if project.is_archived %}
+                                            <form class="inline-form" method="post" action="{% url 'projects:restore' project.pk %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                                <button type="submit" class="btn btn-sm">Restore</button>
+                                            </form>
+                                        {% else %}
+                                            <details class="confirm-details">
+                                                <summary class="btn btn-sm btn-warning">Archive</summary>
+                                                <div class="confirm-box">
+                                                    <span>Archive this project?</span>
+                                                    <form class="inline-form" method="post" action="{% url 'projects:archive' project.pk %}">
+                                                        {% csrf_token %}
+                                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                                        <button type="submit" class="btn btn-sm btn-danger">Confirm</button>
+                                                    </form>
+                                                </div>
+                                            </details>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                            </li>
+                        {% endwith %}
+                    {% empty %}
+                        <li class="empty-state">
+                            {% if has_active_filters %}
+                                No projects match your current search or filters.
+                            {% else %}
+                                No projects yet.
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </section>
+
+        <section class="panel" data-section-id="templates" aria-labelledby="heading-templates">
+            <div class="panel-header">
+                <h2 id="heading-templates">Reusable Templates</h2>
+                <div class="section-controls" aria-label="Reusable Templates section controls">
+                    <a class="btn" href="{% url 'projects:template_list' %}">View all</a>
+                    <button type="button" class="btn" data-action="move-up" aria-label="Move Templates up">Up</button>
+                    <button type="button" class="btn" data-action="move-down" aria-label="Move Templates down">Down</button>
+                    <button type="button" class="btn" data-action="toggle-collapse" aria-expanded="true" aria-controls="content-templates">Collapse</button>
+                </div>
+            </div>
+            <div id="content-templates" class="section-content panel-body">
+                {% if project_templates %}
+                    <div class="templates-grid">
+                        {% for tpl in project_templates %}
+                            <article class="template-card">
+                                <h3>{{ tpl.name }}</h3>
+                                {% if tpl.description %}
+                                    <p>{{ tpl.description }}</p>
+                                {% endif %}
+                                {% if tpl.tags.all %}
+                                    <div class="tag-list">
+                                        {% for tag in tpl.tags.all %}
+                                            <span class="tag-pill">{{ tag.name }}</span>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                <div class="template-card-actions">
+                                    {% if can_create %}
+                                        <a class="btn btn-primary btn-sm" href="{% url 'projects:create' %}?template={{ tpl.pk }}">Use Template</a>
+                                    {% endif %}
+                                    {% if can_manage_templates %}
+                                        <a class="btn btn-sm" href="{% url 'projects:template_edit' tpl.pk %}">Edit</a>
+                                    {% endif %}
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="empty-state" style="padding: 0;">
+                        No project templates yet.
+                        {% if can_manage_templates %}
+                            <a href="{% url 'projects:template_create' %}">Create your first template</a>.
+                        {% endif %}
+                    </p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="panel" data-section-id="activity" aria-labelledby="heading-activity">
+            <div class="panel-header">
+                <h2 id="heading-activity">Recent Activity</h2>
+                <div class="section-controls" aria-label="Recent Activity section controls">
+                    <button type="button" class="btn" data-action="move-up" aria-label="Move Recent Activity up">Up</button>
+                    <button type="button" class="btn" data-action="move-down" aria-label="Move Recent Activity down">Down</button>
+                    <button type="button" class="btn" data-action="toggle-collapse" aria-expanded="true" aria-controls="content-activity">Collapse</button>
+                </div>
+            </div>
+            <div id="content-activity" class="section-content">
+                <ul class="activity-list">
+                    {% for entry in recent_activities %}
+                        <li class="activity-item">
+                            <div>
+                                <a href="{% url 'projects:detail' entry.project.pk %}"><strong>{{ entry.project.title }}</strong></a>
+                                — {{ entry.summary }}
+                            </div>
+                            <span class="activity-meta">
+                                {% if entry.actor %}{{ entry.actor.get_username }} &middot; {% endif %}
+                                {{ entry.created_at|date:"M j, Y H:i" }}
+                            </span>
+                        </li>
+                    {% empty %}
+                        <li class="empty-state">No project activity recorded yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </section>
+    </div>
+{% endblock %}
+
+{% block extra_scripts %}
+    <script src="{% static 'projects/dashboard.js' %}"></script>
+{% endblock %}

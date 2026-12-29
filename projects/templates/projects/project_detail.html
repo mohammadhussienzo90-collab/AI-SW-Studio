@@ -1,0 +1,452 @@
+{% extends "projects/base.html" %}
+
+{% block title %}{{ project.title }} — AI Software Studio{% endblock %}
+
+{% block content %}
+    <a class="back-link" href="{% url 'projects:home' %}">&larr; Back to dashboard</a>
+
+    <div class="page-header">
+        <div>
+            <h1>{{ project.title }}</h1>
+            <div class="project-meta" style="margin-top: 0.45rem;">
+                <span class="badge {{ project.status }}">{{ project.get_status_display }}</span>
+                {% if project.is_overdue %}
+                    <span class="badge overdue">Overdue</span>
+                {% elif project.is_due_soon %}
+                    <span class="badge due_soon">Due Soon</span>
+                {% endif %}
+                <span>Created {{ project.created_at|date:"M j, Y" }}</span>
+                {% if project.due_date %}
+                    <span>&middot; Due {{ project.due_date|date:"M j, Y" }}</span>
+                {% endif %}
+                {% if project.owner %}
+                    <span>&middot; Owner: {{ project.owner.get_username }}</span>
+                {% endif %}
+            </div>
+            {% if project.tags.all %}
+                <div class="tag-list" aria-label="Project tags">
+                    {% for tag in project.tags.all %}
+                        <a class="tag-pill" href="{% url 'projects:home' %}?tag={{ tag.slug|urlencode }}">{{ tag.name }}</a>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="header-actions">
+            {% if can_edit %}
+                <a class="btn btn-primary" href="{% url 'projects:edit' project.pk %}">Edit Project</a>
+                <a class="btn" href="{% url 'projects:export' project.pk %}">Export JSON</a>
+            {% endif %}
+            {% if can_archive %}
+                {% if project.is_archived %}
+                    <form class="inline-form" method="post" action="{% url 'projects:restore' project.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'projects:detail' project.pk %}">
+                        <button type="submit" class="btn">Restore Project</button>
+                    </form>
+                {% else %}
+                    <details class="confirm-details">
+                        <summary class="btn btn-warning">Archive</summary>
+                        <div class="confirm-box">
+                            <span>Move this project to Archived?</span>
+                            <form class="inline-form" method="post" action="{% url 'projects:archive' project.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{% url 'projects:detail' project.pk %}">
+                                <button type="submit" class="btn btn-sm btn-danger">Confirm Archive</button>
+                            </form>
+                        </div>
+                    </details>
+                {% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="detail-grid">
+        <div style="display: grid; gap: 1.25rem;">
+            <section class="panel" aria-labelledby="heading-brief">
+                <div class="panel-header">
+                    <h2 id="heading-brief">Brief</h2>
+                </div>
+                <div class="panel-body">
+                    {% if project.brief %}
+                        <p class="detail-brief">{{ project.brief }}</p>
+                    {% else %}
+                        <p class="empty-state" style="padding: 0;">No brief provided yet.</p>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="heading-tasks">
+                <div class="panel-header">
+                    <h2 id="heading-tasks">Tasks ({{ task_done }}/{{ task_total }})</h2>
+                </div>
+                <div class="panel-body">
+                    {% if can_edit and task_form %}
+                        <form class="task-form" method="post" action="{% url 'projects:task_add' project.pk %}">
+                            {% csrf_token %}
+                            <label for="{{ task_form.title.id_for_label }}" class="sr-only">{{ task_form.title.label }}</label>
+                            {{ task_form.title }}
+                            {% if all_revisions %}
+                                <label for="task-rev-select" class="sr-only">Link requirement revision</label>
+                                <select id="task-rev-select" name="requirement_revision" style="max-width: 190px;">
+                                    <option value="">No revision linked</option>
+                                    {% for rev in all_revisions %}
+                                        <option value="{{ rev.pk }}">{{ rev.requirement.key }} rev {{ rev.revision_number }}</option>
+                                    {% endfor %}
+                                </select>
+                            {% endif %}
+                            <button type="submit" class="btn btn-primary btn-sm">Add Task</button>
+                        </form>
+                    {% endif %}
+
+                    <ul class="task-list">
+                        {% for item in task_items %}
+                            {% with task=item.task %}
+                                <li class="task-item" style="flex-direction: column; align-items: stretch;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                        <div>
+                                            <span class="task-title {% if task.is_completed %}done{% endif %}">
+                                                {% if task.is_completed %}[Done] {% endif %}{{ task.title }}
+                                            </span>
+                                            <span class="badge {% if task.workflow_state == 'accepted' %}completed{% elif task.workflow_state == 'blocked' or task.workflow_state == 'rework' %}due_soon{% elif task.workflow_state == 'in_progress' or task.workflow_state == 'in_review' %}in_progress{% else %}idea{% endif %}" style="margin-left: 0.35rem;">{{ task.get_workflow_state_display }}</span>
+                                            {% if task.requirement_revision %}
+                                                <span class="activity-meta">&middot; {{ task.requirement_revision.requirement.key }} rev {{ task.requirement_revision.revision_number }}</span>
+                                            {% endif %}
+                                        </div>
+                                        {% if can_edit %}
+                                            <div class="task-actions" style="flex-wrap: wrap;">
+                                                {% for target_code, target_label in item.allowed_next %}
+                                                    <form class="inline-form" method="post" action="{% url 'projects:task_transition' project.pk task.pk %}">
+                                                        {% csrf_token %}
+                                                        <input type="hidden" name="expected_state" value="{{ task.workflow_state }}">
+                                                        <input type="hidden" name="target_state" value="{{ target_code }}">
+                                                        <input type="hidden" name="expected_version" value="{{ task.version }}">
+                                                        <button type="submit" class="btn btn-sm">&rarr; {{ target_label }}</button>
+                                                    </form>
+                                                {% endfor %}
+                                                <a class="btn btn-sm" href="{% url 'projects:task_packet' project.pk task.pk %}">Packet</a>
+                                                <form class="inline-form" method="post" action="{% url 'projects:task_delete' project.pk task.pk %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="btn btn-sm btn-danger" aria-label="Delete task {{ task.title }}">Delete</button>
+                                                </form>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+
+                                    {% if item.cases or can_edit %}
+                                        <details style="margin-top: 0.45rem;">
+                                            <summary class="btn-link" style="padding: 0.15rem 0;">Verification cases ({{ item.cases|length }}) &amp; evidence</summary>
+                                            <div style="margin-top: 0.5rem; padding: 0.6rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;">
+                                                {% for case in item.cases %}
+                                                    <div style="margin-bottom: 0.5rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--border);">
+                                                        <div>
+                                                            <strong>{{ case.code }}</strong> v{{ case.frozen_version }}
+                                                            {% if case.is_mandatory %}<span class="badge in_progress">Mandatory</span>{% endif %}
+                                                            &mdash; {{ case.expected_outcome }}
+                                                        </div>
+                                                        {% if can_edit and candidates %}
+                                                            <form method="post" action="{% url 'projects:evidence_create' project.pk case.pk %}" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.35rem; align-items: center;">
+                                                                {% csrf_token %}
+                                                                <select name="candidate_id" aria-label="Candidate for {{ case.code }}" style="width: auto;">
+                                                                    {% for c in candidates %}
+                                                                        <option value="{{ c.pk }}">{{ c.candidate_id }}</option>
+                                                                    {% endfor %}
+                                                                </select>
+                                                                <select name="outcome" aria-label="Outcome for {{ case.code }}" style="width: auto;">
+                                                                    {% for val, lbl in evidence_outcomes %}
+                                                                        <option value="{{ val }}">{{ lbl }}</option>
+                                                                    {% endfor %}
+                                                                </select>
+                                                                <input type="text" name="artifact_ref" placeholder="log path (optional)" style="width: 150px;">
+                                                                <input type="text" name="exit_code" placeholder="exit" style="width: 64px;">
+                                                                <button type="submit" class="btn btn-sm">Log Evidence</button>
+                                                            </form>
+                                                        {% endif %}
+                                                    </div>
+                                                {% empty %}
+                                                    <p class="help-text" style="margin: 0 0 0.5rem;">No verification cases yet.</p>
+                                                {% endfor %}
+
+                                                {% if can_edit %}
+                                                    <form method="post" action="{% url 'projects:case_create' project.pk task.pk %}" style="display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center;">
+                                                        {% csrf_token %}
+                                                        <input type="text" name="code" placeholder="Code (e.g. TC-1)" required style="width: 120px;">
+                                                        <input type="text" name="expected_outcome" placeholder="Expected pass condition" required style="flex: 1; min-width: 180px;">
+                                                        <label style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.82rem; margin: 0;">
+                                                            <input type="checkbox" name="is_mandatory" checked style="width: auto;"> Mandatory
+                                                        </label>
+                                                        <button type="submit" class="btn btn-sm btn-primary">+ Case</button>
+                                                    </form>
+                                                {% endif %}
+                                            </div>
+                                        </details>
+                                    {% endif %}
+
+                                    {% if can_accept and task.workflow_state == 'in_review' and latest_candidate %}
+                                        <div style="margin-top: 0.5rem; padding: 0.65rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt);">
+                                            {% if item.acceptance_gate and item.acceptance_gate.status == 'ok' %}
+                                                <form method="post" action="{% url 'projects:task_accept' project.pk task.pk %}" style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.45rem;">
+                                                    {% csrf_token %}
+                                                    <input type="hidden" name="candidate_id" value="{{ latest_candidate.pk }}">
+                                                    <input type="hidden" name="expected_version" value="{{ task.version }}">
+                                                    <input type="text" name="reason" placeholder="Acceptance note (optional)" style="flex: 1; min-width: 170px;">
+                                                    <button type="submit" class="btn btn-sm btn-primary">Founder Accept ({{ latest_candidate.candidate_id }})</button>
+                                                </form>
+                                            {% elif item.acceptance_gate %}
+                                                <p class="message error" role="alert" style="margin: 0 0 0.45rem; font-size: 0.82rem;">
+                                                    <strong>ACCEPT BLOCKED:</strong> {{ item.acceptance_gate.message }}
+                                                </p>
+                                            {% endif %}
+                                            <form method="post" action="{% url 'projects:task_rework' project.pk task.pk %}" style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="candidate_id" value="{{ latest_candidate.pk }}">
+                                                <input type="hidden" name="expected_version" value="{{ task.version }}">
+                                                <input type="text" name="reason" placeholder="Rework reason (required)" required style="flex: 1; min-width: 170px;">
+                                                <button type="submit" class="btn btn-sm btn-warning">Request Rework</button>
+                                            </form>
+                                        </div>
+                                    {% endif %}
+                                </li>
+                            {% endwith %}
+                        {% empty %}
+                            <li class="empty-state" style="padding: 0;">No tasks yet.</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="heading-requirements">
+                <div class="panel-header">
+                    <h2 id="heading-requirements">Requirements &amp; Revisions</h2>
+                </div>
+                <div class="panel-body">
+                    {% if conflict %}
+                        <div class="message error" role="alert" tabindex="-1" id="conflict-alert" style="margin-bottom: 1rem;">
+                            <strong>CONFLICT</strong> &mdash; Expected version {{ conflict.expected_version }} of {{ conflict.requirement_key }}, but a newer version is now saved.
+                            Nothing was changed.
+                            {% if conflict.kind == 'adr' or conflict.kind == 'task' %}
+                                Current saved version is v{{ conflict.revision_number }}. Review the latest state on this page before retrying.
+                            {% else %}
+                                Your draft (rev {{ conflict.revision_number }}) is kept below as Draft.
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                    {% if can_edit %}
+                        <details style="margin-bottom: 1rem;">
+                            <summary class="btn btn-sm btn-primary" style="cursor: pointer; list-style: none;">+ Add Requirement</summary>
+                            <form method="post" action="{% url 'projects:requirement_create' project.pk %}" style="margin-top: 0.65rem; padding: 0.75rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;">
+                                {% csrf_token %}
+                                <div class="form-field">
+                                    <label for="new-req-key">Requirement Key</label>
+                                    <input id="new-req-key" type="text" name="key" placeholder="e.g. REQ-01" required>
+                                </div>
+                                <div class="form-field">
+                                    <label for="new-req-content">Initial Draft (optional)</label>
+                                    <textarea id="new-req-content" name="content" rows="2" placeholder="Describe the agreed requirement..."></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary">Create Requirement</button>
+                            </form>
+                        </details>
+                    {% endif %}
+
+                    {% for req in requirements %}
+                        <article style="margin-bottom: 1.25rem;">
+                            <div class="project-meta" style="margin-top: 0;">
+                                <strong>{{ req.key }}</strong>
+                                <span>&middot; Version {{ req.version }}</span>
+                                {% if req.current_revision %}
+                                    <span class="badge completed">Current Accepted: rev {{ req.current_revision.revision_number }}</span>
+                                {% else %}
+                                    <span class="badge idea">No accepted revision</span>
+                                {% endif %}
+                            </div>
+
+                            <ul class="task-list" style="margin-top: 0.5rem;">
+                                {% for rev in req.revisions.all %}
+                                    <li class="task-item" style="align-items: flex-start;">
+                                        <div>
+                                            <div class="project-meta" style="margin-top: 0;">
+                                                <strong>rev {{ rev.revision_number }}</strong>
+                                                <span class="badge {% if rev.status == 'accepted' %}completed{% elif rev.status == 'superseded' %}archived{% else %}idea{% endif %}">{{ rev.get_status_display }}</span>
+                                            </div>
+                                            <p class="detail-brief" style="margin-top: 0.25rem;">{{ rev.content }}</p>
+                                        </div>
+                                        {% if can_accept and rev.status == 'draft' %}
+                                            <form class="inline-form" method="post" action="{% url 'projects:revision_accept' project.pk req.pk rev.pk %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="expected_version" value="{{ req.version }}">
+                                                <button type="submit" class="btn btn-sm btn-primary">Accept</button>
+                                            </form>
+                                        {% endif %}
+                                    </li>
+                                {% empty %}
+                                    <li class="empty-state" style="padding: 0;">No revisions yet.</li>
+                                {% endfor %}
+                            </ul>
+
+                            {% if can_edit and revision_form %}
+                                <form method="post" action="{% url 'projects:revision_create' project.pk req.pk %}" style="margin-top: 0.65rem;">
+                                    {% csrf_token %}
+                                    <label for="rev-content-{{ req.pk }}" class="sr-only">New revision draft for {{ req.key }}</label>
+                                    <textarea id="rev-content-{{ req.pk }}" name="content" rows="2" placeholder="Draft new revision for {{ req.key }}..." required></textarea>
+                                    <div class="form-actions" style="margin-top: 0.45rem;">
+                                        <button type="submit" class="btn btn-sm btn-primary">Save Draft</button>
+                                    </div>
+                                </form>
+                            {% endif %}
+                        </article>
+                    {% empty %}
+                        <p class="empty-state" style="padding: 0;">No requirements recorded yet.</p>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="heading-decisions">
+                <div class="panel-header">
+                    <h2 id="heading-decisions">Architecture Decisions</h2>
+                </div>
+                <div class="panel-body" style="padding-bottom: 0;">
+                    {% if can_edit and all_revisions %}
+                        <details style="margin-bottom: 1rem;">
+                            <summary class="btn btn-sm btn-primary" style="cursor: pointer; list-style: none;">+ Record ADR</summary>
+                            <form method="post" action="{% url 'projects:decision_create' project.pk %}" style="margin-top: 0.65rem; padding: 0.75rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;">
+                                {% csrf_token %}
+                                <div class="form-field">
+                                    <label for="adr-rev">Linked Revision</label>
+                                    <select id="adr-rev" name="requirement_revision" required>
+                                        {% for rev in all_revisions %}
+                                            <option value="{{ rev.pk }}">{{ rev.requirement.key }} rev {{ rev.revision_number }} ({{ rev.get_status_display }})</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-field">
+                                    <label for="adr-title">Decision Title</label>
+                                    <input id="adr-title" type="text" name="title" placeholder="e.g. Use SQLite initially" required>
+                                </div>
+                                <div class="form-field">
+                                    <label for="adr-rationale">Rationale</label>
+                                    <textarea id="adr-rationale" name="rationale" rows="2" placeholder="Why this choice?" required></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary">Save ADR</button>
+                            </form>
+                        </details>
+                    {% endif %}
+                </div>
+                <ul class="activity-list">
+                    {% for decision in decisions %}
+                        <li class="activity-item" style="flex-direction: column; align-items: stretch;">
+                            <div class="project-meta" style="margin-top: 0;">
+                                <strong>{{ decision.title }}</strong>
+                                <span>(v{{ decision.version }})</span>
+                                <span class="badge {% if decision.status == 'active' %}completed{% else %}archived{% endif %}">{{ decision.get_status_display }}</span>
+                            </div>
+                            <p class="detail-brief" style="margin-top: 0.25rem;">{{ decision.rationale }}</p>
+                            {% if can_edit and decision.status == 'active' and all_revisions %}
+                                <details style="margin-top: 0.45rem;">
+                                    <summary class="btn-link" style="padding: 0.15rem 0;">Supersede this decision</summary>
+                                    <form method="post" action="{% url 'projects:decision_supersede' project.pk decision.pk %}" style="margin-top: 0.45rem; padding: 0.65rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="expected_version" value="{{ decision.version }}">
+                                        <div class="form-field">
+                                            <label for="sup-rev-{{ decision.pk }}">Linked Revision</label>
+                                            <select id="sup-rev-{{ decision.pk }}" name="requirement_revision" required>
+                                                {% for rev in all_revisions %}
+                                                    <option value="{{ rev.pk }}">{{ rev.requirement.key }} rev {{ rev.revision_number }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
+                                        <div class="form-field">
+                                            <label for="sup-title-{{ decision.pk }}">New Decision Title</label>
+                                            <input id="sup-title-{{ decision.pk }}" type="text" name="title" required>
+                                        </div>
+                                        <div class="form-field">
+                                            <label for="sup-rat-{{ decision.pk }}">Updated Rationale</label>
+                                            <textarea id="sup-rat-{{ decision.pk }}" name="rationale" rows="2" required></textarea>
+                                        </div>
+                                        <button type="submit" class="btn btn-sm btn-warning">Supersede (v{{ decision.version }} &rarr; v{{ decision.version|add:1 }})</button>
+                                    </form>
+                                </details>
+                            {% endif %}
+                        </li>
+                    {% empty %}
+                        <li class="empty-state">No architecture decisions recorded yet.</li>
+                    {% endfor %}
+                </ul>
+            </section>
+        </div>
+
+        <section class="panel" aria-labelledby="heading-history">
+            <div class="panel-header">
+                <h2 id="heading-history">Activity History</h2>
+            </div>
+            <ul class="activity-list">
+                {% for entry in activities %}
+                    <li class="activity-item">
+                        <div>
+                            <strong>{{ entry.get_action_display }}</strong>: {{ entry.summary }}
+                        </div>
+                        <span class="activity-meta">
+                            {% if entry.actor %}{{ entry.actor.get_username }} &middot; {% endif %}
+                            {{ entry.created_at|date:"M j, Y H:i" }}
+                        </span>
+                    </li>
+                {% empty %}
+                    <li class="empty-state">No changes recorded yet.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </div>
+
+    <section id="persistent-test-bar" class="panel" style="margin-top: 1.25rem;" aria-labelledby="heading-test-bar">
+        <details open>
+            <summary class="panel-header" style="cursor: pointer;">
+                <h2 id="heading-test-bar">Test Bar &mdash; Candidate: {{ test_bar.candidate_id }}</h2>
+                <div class="project-meta" style="margin-top: 0;">
+                    <span class="badge completed">PASSED: {{ test_bar.counts.PASSED }}</span>
+                    <span class="badge overdue">FAILED: {{ test_bar.counts.FAILED }}</span>
+                    <span class="badge due_soon">STALE: {{ test_bar.counts.STALE }}</span>
+                    <span class="badge idea">NEVER RUN: {% for k, v in test_bar.counts.items %}{% if k == 'NEVER RUN' %}{{ v }}{% endif %}{% endfor %}</span>
+                </div>
+            </summary>
+            <div class="panel-body">
+                <p class="project-meta" style="margin-top: 0; margin-bottom: 0.75rem;">
+                    <span>PASSED: {{ test_bar.counts.PASSED }}</span>
+                    <span>&middot; FAILED: {{ test_bar.counts.FAILED }}</span>
+                    <span>&middot; STALE: {{ test_bar.counts.STALE }}</span>
+                    <span>&middot; SKIPPED: {{ test_bar.counts.SKIPPED }}</span>
+                    <span>&middot; RUNNING: {{ test_bar.counts.RUNNING }}</span>
+                    <span>&middot; UNVERIFIED: {{ test_bar.counts.UNVERIFIED }}</span>
+                    <span>&middot; NEVER RUN: {% for k, v in test_bar.counts.items %}{% if k == 'NEVER RUN' %}{{ v }}{% endif %}{% endfor %}</span>
+                </p>
+                <ul class="task-list">
+                    {% for row in test_bar.rows %}
+                        <li class="task-item">
+                            <span><strong>{{ row.code }}</strong> ({{ row.task_title }}){% if row.mandatory %} [Mandatory]{% endif %}</span>
+                            <span class="badge {% if row.state == 'PASSED' %}completed{% elif row.state == 'FAILED' %}overdue{% elif row.state == 'STALE' %}due_soon{% else %}idea{% endif %}">{{ row.state }}</span>
+                        </li>
+                    {% empty %}
+                        <li class="empty-state" style="padding: 0;">No verification cases recorded yet (NEVER RUN).</li>
+                    {% endfor %}
+                </ul>
+
+                {% if can_edit %}
+                    <details style="margin-top: 0.85rem;">
+                        <summary class="btn btn-sm" style="cursor: pointer; list-style: none;">+ Record Candidate Manifest</summary>
+                        <form method="post" action="{% url 'projects:candidate_create' project.pk %}" style="margin-top: 0.55rem; padding: 0.7rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;">
+                            {% csrf_token %}
+                            <div class="form-field">
+                                <label for="cand-id">Candidate ID</label>
+                                <input id="cand-id" type="text" name="candidate_id" placeholder="e.g. cand-001" required>
+                            </div>
+                            <div class="form-field">
+                                <label for="cand-files">Declared Relative Files (one per line or comma-separated)</label>
+                                <textarea id="cand-files" name="declared_files" rows="2" placeholder="projects/models.py&#10;projects/views.py" required></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary">Hash &amp; Record Candidate</button>
+                        </form>
+                    </details>
+                {% endif %}
+            </div>
+        </details>
+    </section>
+{% endblock %}
