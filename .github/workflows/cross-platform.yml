@@ -32,4 +32,5 @@ jobs:
       - name: Run tests
         env:
           DJANGO_SECRET_KEY: ci-only-not-a-real-secret-key
+          DJANGO_TEST_DB: ${{ runner.temp }}/ai-sw-studio-test.sqlite3
         run: python manage.py test projects -v 2

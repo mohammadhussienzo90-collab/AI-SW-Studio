@@ -83,6 +83,10 @@ DATABASES = {
     }
 }
 
+test_database_name = os.environ.get('DJANGO_TEST_DB')
+if test_database_name:
+    DATABASES['default']['TEST'] = {'NAME': test_database_name}
+
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
