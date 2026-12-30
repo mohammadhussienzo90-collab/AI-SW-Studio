@@ -33,4 +33,28 @@ jobs:
         env:
           DJANGO_SECRET_KEY: ci-only-not-a-real-secret-key
           DJANGO_TEST_DB: ${{ runner.temp }}/ai-sw-studio-test.sqlite3
+          DJANGO_DB_NAME: ${{ runner.temp }}/ai-sw-studio-dev.sqlite3
         run: python manage.py test projects -v 2
+      - name: Verify production configuration
+        env:
+          DJANGO_SECRET_KEY: ci-only-not-a-real-secret-key-with-enough-length-1234567890
+          DJANGO_DEBUG: "False"
+          DJANGO_ALLOWED_HOSTS: studio.example.com
+          DJANGO_CSRF_TRUSTED_ORIGINS: https://studio.example.com
+          DJANGO_DB_ENGINE: postgresql
+          DJANGO_DB_NAME: ci
+          DJANGO_DB_USER: ci
+          DJANGO_DB_PASSWORD: ci-only
+          DJANGO_DB_HOST: 127.0.0.1
+          DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS: "True"
+          DJANGO_SECURE_HSTS_PRELOAD: "True"
+        run: python manage.py check --deploy
+  container:
+    name: Build deployment image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.production.example config --quiet
+      - name: Build image
+        run: docker build --tag ai-sw-studio:ci .
