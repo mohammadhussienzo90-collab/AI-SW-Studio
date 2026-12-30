@@ -1,6 +1,6 @@
 # AI Software Studio
 
-A local-first, offline-capable Django `6.0.3` engineering workstation for independent software engineers built to answer:
+A local-first, offline-capable Django engineering workstation for independent software engineers built to answer:
 
 > *"Which requirement did we agree on, and do these test results still apply to the code in front of me?"*
 
@@ -16,10 +16,11 @@ A local-first, offline-capable Django `6.0.3` engineering workstation for indepe
 
 ## Tech Stack
 
-- Python `3.14.4` (isolated `.venv`)
-- Django `6.0.3` + `python-dotenv 1.2.1`
+- Python `3.14.x` (isolated `.venv`)
+- Django `6.0.11` + `python-dotenv 1.2.5`
 - SQLite (local-first default)
 - Vanilla CSS and JavaScript (zero CDN dependencies)
+- Production: Gunicorn, PostgreSQL, WhiteNoise, Docker Compose, and Caddy-managed HTTPS
 
 ## Download and Run (Windows, macOS, Linux)
 
@@ -69,7 +70,48 @@ The setup can also be run manually using a Python 3.14 virtual environment and `
 - This is a local development workstation, not a production web server. The launcher binds only to `127.0.0.1`; do not change it to `0.0.0.0` or expose it to the Internet.
 - Keep `.env` and `db.sqlite3` private. Do not upload them to issue trackers, public repositories, or shared archives. Setup never replaces an existing `.env`.
 - Use a separate, trusted folder for project files opened by the app. Only run software you trust; the controlled runner is not a general-purpose sandbox.
-- The app uses Django's development server and `DEBUG=True`. Do not deploy this configuration for public or multi-user access.
+- The local launcher uses Django's development server and `DEBUG=True`. Do not expose that launcher to the Internet; use the production setup below for a cloud host.
+
+## Deploy to a Linux VPS
+
+The production setup runs the app behind Caddy, with PostgreSQL storage. Docker Engine and the Docker Compose plugin are required on the VPS; expose inbound TCP ports 80 and 443, and point the app's DNS record to the server before starting Caddy. The app container itself is not published to the host.
+
+1. Clone the repository on the VPS and copy `.env.production.example` to `.env.production`.
+2. Set `DOMAIN`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS` to the real hostname (the trusted origin must include `https://`). Generate and set unique long random values for `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD`. Keep `.env.production` private and outside backups shared publicly.
+3. Start the stack from the repository directory:
+
+   ```sh
+   docker compose --env-file .env.production up -d --build
+   ```
+
+   The web container waits for PostgreSQL, applies migrations, collects static files, and starts Gunicorn. Caddy obtains and renews the HTTPS certificate when DNS and ports are correct.
+4. Create the first account and inspect startup logs:
+
+   ```sh
+   docker compose --env-file .env.production exec web python manage.py createsuperuser
+   docker compose --env-file .env.production logs -f web caddy
+   ```
+
+5. Back up PostgreSQL regularly, and before upgrades:
+
+   ```sh
+   docker compose --env-file .env.production exec -T db \
+     sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > ai-sw-studio.sql
+   ```
+
+   The named `postgres_data` volume persists across container replacements. `docker compose down -v` deletes that database volume; do not use it unless you intend to erase the database.
+
+For an update, fetch the chosen revision, rebuild and start the stack with the same `docker compose --env-file .env.production up -d --build` command, then verify the app and logs. Back up first; a database restore is the recovery path if an application migration is not backward-compatible. Keep OS, Docker, and image updates on a regular maintenance schedule.
+
+HSTS is enabled for one year in production. HSTS subdomains and preload are intentionally disabled by default; enable them only after confirming every subdomain is HTTPS-only and the domain meets browser preload requirements.
+
+### Automation choices
+
+- **Included:** GitHub Actions runs the test suite on Linux, macOS, and Windows, checks the production Django configuration, and builds the deployment image on pushes and pull requests.
+- **Recommended rollout:** deploy manually to the VPS after CI passes; this avoids storing server credentials in GitHub before the host, DNS, and rollback procedure are established.
+- **Later option:** add a protected GitHub Environment and a manual, approval-gated deploy workflow once you choose an image registry and configure narrowly scoped SSH/deploy credentials. Avoid auto-deploying every branch directly to production.
+
+This deployment gives the application a production WSGI server and a persistent relational database. Before treating it as high-availability or compliance-ready, add off-host encrypted backups with restore drills, monitoring/alerts, and a documented recovery objective. The current app is a single-instance workstation and does not include horizontal scaling or automated backup infrastructure.
 
 ## CLI Candidate Manifest Hashing
 
@@ -87,5 +129,3 @@ Record a read-only SHA-256 manifest from your terminal:
 .\.venv\Scripts\python.exe -u manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py test projects -v 2
 ```
-
-See [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [CHANGELOG.md](CHANGELOG.md) for architecture invariants and change history.
